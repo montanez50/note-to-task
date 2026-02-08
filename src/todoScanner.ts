@@ -26,10 +26,22 @@ const TODO_REGEX = /\/\/\s*TODO:?\s*(?:\[(UX|DEV)\])?\s*(.*)/gi;
  */
 const DEFAULT_EXCLUDES = [
   "**/node_modules/**",
+  "**/vendor/**",
   "**/dist/**",
-  "**/.git/**",
+  "**/build/**",
   "**/out/**",
+  "**/.git/**",
   "**/.vscode/**",
+  "**/.next/**",
+  "**/.nuxt/**",
+  "**/coverage/**",
+  "**/__pycache__/**",
+  "**/venv/**",
+  "**/.env/**",
+  "**/target/**",
+  "**/bin/**",
+  "**/obj/**",
+  "**/public/**",
 ];
 
 /**
