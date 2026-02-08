@@ -9,15 +9,68 @@
   "categories": [
     "Other"
   ],
-  "activationEvents": [],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./out/extension.js",
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "notetotask-container",
+          "title": "NoteToTask",
+          "icon": "$(checklist)"
+        }
+      ]
+    },
+    "views": {
+      "notetotask-container": [
+        {
+          "id": "notetotask-list",
+          "name": "TODO List",
+          "icon": "$(checklist)",
+          "contextualTitle": "NoteToTask"
+        }
+      ]
+    },
     "commands": [
       {
-        "command": "notetotask.helloWorld",
-        "title": "Hello World"
+        "command": "notetotask.refresh",
+        "title": "NoteToTask: Refresh TODO List",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "notetotask.exportToTrello",
+        "title": "NoteToTask: Export to Trello (CSV)"
+      },
+      {
+        "command": "notetotask.goToTodo",
+        "title": "Go to TODO"
+      },
+      {
+        "command": "notetotask.setViewMode",
+        "title": "NoteToTask: Change View Mode",
+        "icon": "$(list-tree)"
       }
-    ]
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "notetotask.setViewMode",
+          "when": "view == notetotask-list",
+          "group": "navigation@1"
+        },
+        {
+          "command": "notetotask.refresh",
+          "when": "view == notetotask-list",
+          "group": "navigation@2"
+        },
+        {
+          "command": "notetotask.exportToTrello",
+          "when": "view == notetotask-list"
+        }
+      ]
+    }
   },
   "scripts": {
     "vscode:prepublish": "pnpm run compile",
