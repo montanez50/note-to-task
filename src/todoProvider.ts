@@ -1,0 +1,268 @@
+/**
+ * NoteToTask - TreeDataProvider
+ * Provides data for the TODO list TreeView in the VS Code sidebar.
+ * Supports multiple view modes: by file, by tag, or hybrid (tag→file).
+ */
+import * as vscode from "vscode";
+import * as path from "path";
+import {
+  TodoTask,
+  TreeNode,
+  FileNode,
+  TagNode,
+  ViewMode,
+  TodoTreeItem,
+  FileTreeItem,
+  TagTreeItem,
+} from "./types";
+import { scanWorkspace } from "./todoScanner";
+
+/**
+ * TreeDataProvider implementation for displaying TODO tasks.
+ * Organizes tasks in a tree structure based on the current view mode.
+ */
+export class TodoTreeDataProvider implements vscode.TreeDataProvider<TreeNode> {
+  /**
+   * Event emitter for notifying the TreeView of data changes.
+   */
+  private _onDidChangeTreeData: vscode.EventEmitter<
+    TreeNode | undefined | null | void
+  > = new vscode.EventEmitter<TreeNode | undefined | null | void>();
+
+  /**
+   * Event that signals the TreeView to refresh its content.
+   */
+  readonly onDidChangeTreeData: vscode.Event<
+    TreeNode | undefined | null | void
+  > = this._onDidChangeTreeData.event;
+
+  /**
+   * Current list of TODO tasks from the workspace.
+   */
+  private tasks: TodoTask[] = [];
+
+  /**
+   * File nodes grouped from tasks (for file and hybrid modes).
+   */
+  private fileNodes: FileNode[] = [];
+
+  /**
+   * Tag nodes grouped from tasks (for tag and hybrid modes).
+   */
+  private tagNodes: TagNode[] = [];
+
+  /**
+   * Current view mode.
+   */
+  private currentViewMode: ViewMode = "file";
+
+  /**
+   * Flag to prevent concurrent scans.
+   */
+  private isScanning: boolean = false;
+
+  /**
+   * Creates a new TodoTreeDataProvider instance.
+   */
+  constructor() {
+    this.refresh();
+  }
+
+  /**
+   * Gets the current view mode.
+   */
+  getViewMode(): ViewMode {
+    return this.currentViewMode;
+  }
+
+  /**
+   * Sets the view mode and refreshes the tree.
+   */
+  setViewMode(mode: ViewMode): void {
+    this.currentViewMode = mode;
+    this._onDidChangeTreeData.fire();
+  }
+
+  /**
+   * Groups tasks by file and creates FileNode objects.
+   */
+  private groupTasksByFile(tasks: TodoTask[]): FileNode[] {
+    const fileMap = new Map<string, TodoTask[]>();
+
+    for (const task of tasks) {
+      const existing = fileMap.get(task.filePath) || [];
+      existing.push(task);
+      fileMap.set(task.filePath, existing);
+    }
+
+    const fileNodes: FileNode[] = [];
+    for (const [filePath, fileTasks] of fileMap) {
+      fileNodes.push({
+        type: "file",
+        filePath,
+        fileName: path.basename(filePath),
+        tasks: fileTasks,
+      });
+    }
+
+    fileNodes.sort((a, b) => a.fileName.localeCompare(b.fileName));
+    return fileNodes;
+  }
+
+  /**
+   * Groups tasks by tag and creates TagNode objects.
+   */
+  private groupTasksByTag(tasks: TodoTask[]): TagNode[] {
+    const tagMap = new Map<string, TodoTask[]>();
+
+    // Group tasks by tag
+    for (const task of tasks) {
+      const tagKey = task.tag || "none";
+      const existing = tagMap.get(tagKey) || [];
+      existing.push(task);
+      tagMap.set(tagKey, existing);
+    }
+
+    // Create TagNode objects with labels
+    const tagNodes: TagNode[] = [];
+    const tagOrder: Array<"DEV" | "UX" | "none"> = ["DEV", "UX", "none"];
+
+    for (const tagKey of tagOrder) {
+      const tasksForTag = tagMap.get(tagKey);
+      if (tasksForTag && tasksForTag.length > 0) {
+        const tagValue = tagKey === "none" ? null : tagKey;
+        const label = tagKey === "none" ? "Sin categoría" : `[${tagKey}]`;
+
+        // For hybrid mode, also group by file within each tag
+        const fileNodesForTag = this.groupTasksByFile(tasksForTag);
+
+        tagNodes.push({
+          type: "tag",
+          tag: tagValue as "UX" | "DEV" | null,
+          label,
+          tasks: tasksForTag,
+          fileNodes: fileNodesForTag,
+        });
+      }
+    }
+
+    return tagNodes;
+  }
+
+  /**
+   * Refreshes the task list by rescanning the workspace.
+   */
+  async refresh(): Promise<void> {
+    if (this.isScanning) {
+      return;
+    }
+
+    this.isScanning = true;
+
+    try {
+      this.tasks = await scanWorkspace();
+      this.fileNodes = this.groupTasksByFile(this.tasks);
+      this.tagNodes = this.groupTasksByTag(this.tasks);
+      this._onDidChangeTreeData.fire();
+    } catch (error) {
+      console.error("NoteToTask: Error refreshing tasks:", error);
+    } finally {
+      this.isScanning = false;
+    }
+  }
+
+  /**
+   * Returns the current list of tasks.
+   */
+  getTasks(): TodoTask[] {
+    return this.tasks;
+  }
+
+  /**
+   * Returns a TreeItem representation of the given node.
+   */
+  getTreeItem(element: TreeNode): vscode.TreeItem {
+    switch (element.type) {
+      case "file":
+        return new FileTreeItem(element);
+      case "tag":
+        return new TagTreeItem(element);
+      case "task":
+        return new TodoTreeItem(element);
+    }
+  }
+
+  /**
+   * Returns child elements for a given element based on view mode.
+   */
+  getChildren(element?: TreeNode): Thenable<TreeNode[]> {
+    if (!element) {
+      // Root level depends on view mode
+      switch (this.currentViewMode) {
+        case "file":
+          return Promise.resolve(this.fileNodes);
+        case "tag":
+          return Promise.resolve(this.tagNodes);
+        case "hybrid":
+          return Promise.resolve(this.tagNodes);
+      }
+    }
+
+    // Children based on node type
+    switch (element.type) {
+      case "file":
+        // File node: return tasks
+        return Promise.resolve(element.tasks);
+      case "tag":
+        // Tag node: return tasks (tag mode) or files (hybrid mode)
+        if (this.currentViewMode === "hybrid") {
+          return Promise.resolve(element.fileNodes);
+        }
+        return Promise.resolve(element.tasks);
+      case "task":
+        // Task node: no children
+        return Promise.resolve([]);
+    }
+  }
+
+  /**
+   * Returns the parent of an element.
+   */
+  getParent(element: TreeNode): vscode.ProviderResult<TreeNode> {
+    if (element.type === "task") {
+      // Find parent based on view mode
+      switch (this.currentViewMode) {
+        case "file":
+          return this.fileNodes.find((f) => f.filePath === element.filePath);
+        case "tag":
+          return this.tagNodes.find((t) => t.tag === element.tag);
+        case "hybrid":
+          // In hybrid, task's parent is a file
+          // First find the tag, then find the file within it
+          const tagNode = this.tagNodes.find((t) => t.tag === element.tag);
+          return tagNode?.fileNodes.find(
+            (f) => f.filePath === element.filePath,
+          );
+      }
+    }
+
+    if (element.type === "file" && this.currentViewMode === "hybrid") {
+      // In hybrid mode, file's parent is a tag
+      // Find which tag contains this file
+      for (const tagNode of this.tagNodes) {
+        if (tagNode.fileNodes.some((f) => f.filePath === element.filePath)) {
+          return tagNode;
+        }
+      }
+    }
+
+    return undefined;
+  }
+
+  /**
+   * Disposes of resources used by this provider.
+   */
+  dispose(): void {
+    this._onDidChangeTreeData.dispose();
+  }
+}
