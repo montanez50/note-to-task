@@ -83,7 +83,7 @@ export function registerAllCommands(
           description:
             currentMode === "tag"
               ? "$(check) Actual"
-              : "Agrupa TODOs por etiqueta [DEV], [UX]",
+              : "Agrupa TODOs por etiqueta [DEV], [UX], [BUG]...",
           mode: "tag",
         },
         {
@@ -158,5 +158,19 @@ export function registerAllCommands(
     },
   );
 
-  return [refreshCommand, goToTodoCommand, setViewModeCommand, exportCommand];
+  // Command: Focus the NoteToTask panel (used by status bar click)
+  const focusPanelCommand = vscode.commands.registerCommand(
+    "notetotask.focusPanel",
+    () => {
+      vscode.commands.executeCommand("notetotask-list.focus");
+    },
+  );
+
+  return [
+    refreshCommand,
+    goToTodoCommand,
+    setViewModeCommand,
+    exportCommand,
+    focusPanelCommand,
+  ];
 }

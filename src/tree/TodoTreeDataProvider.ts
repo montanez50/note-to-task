@@ -10,6 +10,7 @@ import { scanWorkspace } from "../scanner";
 import { TodoTreeItem } from "./TodoTreeItem";
 import { FileTreeItem } from "./FileTreeItem";
 import { TagTreeItem } from "./TagTreeItem";
+import { getCustomTags, getDefaultViewMode } from "../config";
 
 /**
  * TreeDataProvider implementation for displaying TODO tasks.
@@ -48,7 +49,7 @@ export class TodoTreeDataProvider implements vscode.TreeDataProvider<TreeNode> {
   /**
    * Current view mode.
    */
-  private currentViewMode: ViewMode = "file";
+  private currentViewMode: ViewMode;
 
   /**
    * Flag to prevent concurrent scans.
@@ -57,8 +58,10 @@ export class TodoTreeDataProvider implements vscode.TreeDataProvider<TreeNode> {
 
   /**
    * Creates a new TodoTreeDataProvider instance.
+   * Reads the default view mode from user configuration.
    */
   constructor() {
+    this.currentViewMode = getDefaultViewMode();
     this.refresh();
   }
 
@@ -105,6 +108,7 @@ export class TodoTreeDataProvider implements vscode.TreeDataProvider<TreeNode> {
 
   /**
    * Groups tasks by tag and creates TagNode objects.
+   * Uses dynamically configured tags for ordering.
    */
   private groupTasksByTag(tasks: TodoTask[]): TagNode[] {
     const tagMap = new Map<string, TodoTask[]>();
@@ -117,9 +121,13 @@ export class TodoTreeDataProvider implements vscode.TreeDataProvider<TreeNode> {
       tagMap.set(tagKey, existing);
     }
 
-    // Create TagNode objects with labels
+    // Build ordering from configured tags
+    const configuredTags = getCustomTags();
+    const tagOrder: string[] = configuredTags.map((t) => t.name.toUpperCase());
+    tagOrder.push("none"); // Uncategorized always goes last
+
+    // Create TagNode objects in configured order
     const tagNodes: TagNode[] = [];
-    const tagOrder: Array<"DEV" | "UX" | "none"> = ["DEV", "UX", "none"];
 
     for (const tagKey of tagOrder) {
       const tasksForTag = tagMap.get(tagKey);
@@ -132,8 +140,22 @@ export class TodoTreeDataProvider implements vscode.TreeDataProvider<TreeNode> {
 
         tagNodes.push({
           type: "tag",
-          tag: tagValue as "UX" | "DEV" | null,
+          tag: tagValue,
           label,
+          tasks: tasksForTag,
+          fileNodes: fileNodesForTag,
+        });
+      }
+    }
+
+    // Also add any tags that exist in tasks but not in config (edge case)
+    for (const [tagKey, tasksForTag] of tagMap) {
+      if (!tagOrder.includes(tagKey) && tasksForTag.length > 0) {
+        const fileNodesForTag = this.groupTasksByFile(tasksForTag);
+        tagNodes.push({
+          type: "tag",
+          tag: tagKey,
+          label: `[${tagKey}]`,
           tasks: tasksForTag,
           fileNodes: fileNodesForTag,
         });

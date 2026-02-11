@@ -1,45 +1,112 @@
 /**
  * NoteToTask - Decoration Manager
  * Handles TODO comment highlighting in the editor.
+ * Dynamically creates decoration types based on configured tags.
  */
 import * as vscode from "vscode";
-import { TODO_REGEX_GLOBAL } from "../types/constants";
+import { getCustomTags, getKeywords } from "../config";
+import { buildTodoRegex } from "../scanner/commentPatterns";
+import { TagConfig } from "../types";
 
 /**
- * Creates the decoration types for TODO highlighting.
+ * Converts a ThemeColor ID to an approximate RGBA string for backgrounds.
+ * Since VS Code doesn't expose theme color values, we use a curated palette.
  */
-function createDecorationTypes() {
-  // Decoration type for [DEV] TODOs - Blue
-  const dev = vscode.window.createTextEditorDecorationType({
-    backgroundColor: "rgba(59, 130, 246, 0.2)",
-    borderRadius: "3px",
-    overviewRulerColor: "rgba(59, 130, 246, 0.8)",
-    overviewRulerLane: vscode.OverviewRulerLane.Right,
-    light: { color: "#1d4ed8" },
-    dark: { color: "#93c5fd" },
-  });
+function getColorRgba(themeColorId: string): {
+  bg: string;
+  ruler: string;
+  light: string;
+  dark: string;
+} {
+  const palette: Record<
+    string,
+    { bg: string; ruler: string; light: string; dark: string }
+  > = {
+    "charts.blue": {
+      bg: "rgba(59, 130, 246, 0.2)",
+      ruler: "rgba(59, 130, 246, 0.8)",
+      light: "#1d4ed8",
+      dark: "#93c5fd",
+    },
+    "charts.purple": {
+      bg: "rgba(168, 85, 247, 0.2)",
+      ruler: "rgba(168, 85, 247, 0.8)",
+      light: "#7c3aed",
+      dark: "#c4b5fd",
+    },
+    "charts.red": {
+      bg: "rgba(239, 68, 68, 0.2)",
+      ruler: "rgba(239, 68, 68, 0.8)",
+      light: "#dc2626",
+      dark: "#fca5a5",
+    },
+    "charts.orange": {
+      bg: "rgba(245, 158, 11, 0.2)",
+      ruler: "rgba(245, 158, 11, 0.8)",
+      light: "#b45309",
+      dark: "#fcd34d",
+    },
+    "charts.yellow": {
+      bg: "rgba(234, 179, 8, 0.2)",
+      ruler: "rgba(234, 179, 8, 0.8)",
+      light: "#a16207",
+      dark: "#fde047",
+    },
+    "charts.green": {
+      bg: "rgba(34, 197, 94, 0.2)",
+      ruler: "rgba(34, 197, 94, 0.8)",
+      light: "#15803d",
+      dark: "#86efac",
+    },
+    "charts.foreground": {
+      bg: "rgba(156, 163, 175, 0.2)",
+      ruler: "rgba(156, 163, 175, 0.8)",
+      light: "#4b5563",
+      dark: "#d1d5db",
+    },
+  };
 
-  // Decoration type for [UX] TODOs - Purple
-  const ux = vscode.window.createTextEditorDecorationType({
-    backgroundColor: "rgba(168, 85, 247, 0.2)",
-    borderRadius: "3px",
-    overviewRulerColor: "rgba(168, 85, 247, 0.8)",
-    overviewRulerLane: vscode.OverviewRulerLane.Right,
-    light: { color: "#7c3aed" },
-    dark: { color: "#c4b5fd" },
-  });
+  return palette[themeColorId] || palette["charts.foreground"];
+}
 
-  // Decoration type for untagged TODOs - Yellow/Orange
-  const defaultType = vscode.window.createTextEditorDecorationType({
-    backgroundColor: "rgba(245, 158, 11, 0.2)",
-    borderRadius: "3px",
-    overviewRulerColor: "rgba(245, 158, 11, 0.8)",
-    overviewRulerLane: vscode.OverviewRulerLane.Right,
-    light: { color: "#b45309" },
-    dark: { color: "#fcd34d" },
-  });
+/**
+ * Creates decoration types dynamically from the configured tags.
+ * Returns a Map of tag name → decoration type, plus a "default" entry.
+ */
+function createDecorationTypes(): Map<string, vscode.TextEditorDecorationType> {
+  const tags = getCustomTags();
+  const decorations = new Map<string, vscode.TextEditorDecorationType>();
 
-  return { dev, ux, defaultType };
+  for (const tag of tags) {
+    const colors = getColorRgba(tag.color);
+    decorations.set(
+      tag.name.toUpperCase(),
+      vscode.window.createTextEditorDecorationType({
+        backgroundColor: colors.bg,
+        borderRadius: "3px",
+        overviewRulerColor: colors.ruler,
+        overviewRulerLane: vscode.OverviewRulerLane.Right,
+        light: { color: colors.light },
+        dark: { color: colors.dark },
+      }),
+    );
+  }
+
+  // Default decoration for untagged TODOs
+  const defaultColors = getColorRgba("charts.orange");
+  decorations.set(
+    "__default__",
+    vscode.window.createTextEditorDecorationType({
+      backgroundColor: defaultColors.bg,
+      borderRadius: "3px",
+      overviewRulerColor: defaultColors.ruler,
+      overviewRulerLane: vscode.OverviewRulerLane.Right,
+      light: { color: defaultColors.light },
+      dark: { color: defaultColors.dark },
+    }),
+  );
+
+  return decorations;
 }
 
 /**
@@ -47,37 +114,61 @@ function createDecorationTypes() {
  */
 function updateEditorDecorations(
   editor: vscode.TextEditor,
-  decorationTypes: ReturnType<typeof createDecorationTypes>,
+  decorationTypes: Map<string, vscode.TextEditorDecorationType>,
 ): void {
   const text = editor.document.getText();
-  const devDecorations: vscode.DecorationOptions[] = [];
-  const uxDecorations: vscode.DecorationOptions[] = [];
-  const defaultDecorations: vscode.DecorationOptions[] = [];
 
-  // Use a fresh regex instance per call to avoid global flag state issues
-  const todoPattern = new RegExp(TODO_REGEX_GLOBAL.source, "gi");
+  // Build a map of tag → ranges
+  const decorationRanges = new Map<string, vscode.DecorationOptions[]>();
+  for (const key of decorationTypes.keys()) {
+    decorationRanges.set(key, []);
+  }
+
+  // Use a fresh regex instance with global flag
+  const todoPattern = buildTodoRegex("gi");
 
   let match;
   while ((match = todoPattern.exec(text)) !== null) {
     const startPos = editor.document.positionAt(match.index);
     const endPos = editor.document.positionAt(match.index + match[0].length);
     const range = new vscode.Range(startPos, endPos);
-
-    const tag = match[1]?.toUpperCase();
     const decoration: vscode.DecorationOptions = { range };
 
-    if (tag === "DEV") {
-      devDecorations.push(decoration);
-    } else if (tag === "UX") {
-      uxDecorations.push(decoration);
+    const tag = match[1]?.toUpperCase();
+
+    if (tag && decorationRanges.has(tag)) {
+      decorationRanges.get(tag)!.push(decoration);
+    } else if (!tag) {
+      // Check if a non-TODO keyword was used (implicit tag)
+      // For simplicity, check if the match contains a keyword other than TODO
+      let implicitTag: string | null = null;
+      const keywords = getKeywords();
+      for (const kw of keywords) {
+        if (kw.toUpperCase() === "TODO") {
+          continue;
+        }
+        const kwRegex = new RegExp(`\\b${kw}\\b`, "i");
+        if (kwRegex.test(match[0])) {
+          implicitTag = kw.toUpperCase();
+          break;
+        }
+      }
+
+      if (implicitTag && decorationRanges.has(implicitTag)) {
+        decorationRanges.get(implicitTag)!.push(decoration);
+      } else {
+        decorationRanges.get("__default__")!.push(decoration);
+      }
     } else {
-      defaultDecorations.push(decoration);
+      // Tag exists but has no specific decoration → use default
+      decorationRanges.get("__default__")!.push(decoration);
     }
   }
 
-  editor.setDecorations(decorationTypes.dev, devDecorations);
-  editor.setDecorations(decorationTypes.ux, uxDecorations);
-  editor.setDecorations(decorationTypes.defaultType, defaultDecorations);
+  // Apply all decoration types
+  for (const [key, decorationType] of decorationTypes) {
+    editor.setDecorations(decorationType, decorationRanges.get(key) || []);
+  }
 }
 
 /**
@@ -85,7 +176,7 @@ function updateEditorDecorations(
  * Returns a Disposable that cleans up all decoration types.
  *
  * @param debouncedRefresh - A debounced function to trigger provider refresh
- * @returns An object with update/dispose methods and the disposable decoration types
+ * @returns A Disposable that manages the decoration lifecycle
  */
 export function createDecorationManager(
   debouncedRefresh: () => void,
@@ -137,12 +228,14 @@ export function createDecorationManager(
   updateDecorations(vscode.window.activeTextEditor);
 
   // Return a composite disposable
-  return vscode.Disposable.from(
+  const allDisposables: vscode.Disposable[] = [
     onSave,
     onEditorChange,
     onTextChange,
-    decorationTypes.dev,
-    decorationTypes.ux,
-    decorationTypes.defaultType,
-  );
+  ];
+  for (const dt of decorationTypes.values()) {
+    allDisposables.push(dt);
+  }
+
+  return vscode.Disposable.from(...allDisposables);
 }

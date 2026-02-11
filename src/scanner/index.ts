@@ -1,32 +1,21 @@
 /**
  * NoteToTask - TODO Scanner Module
  * Handles asynchronous scanning of workspace files for TODO comments.
+ * Supports multi-language comment styles and configurable tags/keywords.
  */
 import * as vscode from "vscode";
 import { TodoTask } from "../types";
-import {
-  TODO_REGEX_SINGLE,
-  DEFAULT_EXCLUDES,
-  INCLUDE_PATTERN,
-} from "../types/constants";
+import { DEFAULT_EXCLUDES } from "../types/constants";
+import { getExcludePatterns, getIncludePattern, getKeywords } from "../config";
+import { buildTodoRegex, resolveTag } from "./commentPatterns";
 
 /**
- * Builds the exclusion glob pattern by combining default excludes
- * with user-defined excludes from VS Code's files.exclude setting.
+ * Builds the exclusion glob pattern by combining all exclude sources.
  *
  * @returns A GlobPattern string for exclusions
  */
 function buildExcludePattern(): string {
-  const config = vscode.workspace.getConfiguration("files");
-  const userExcludes = config.get<Record<string, boolean>>("exclude", {});
-
-  // Collect user excludes that are enabled (value is true)
-  const userExcludePatterns = Object.entries(userExcludes)
-    .filter(([, enabled]) => enabled)
-    .map(([pattern]) => pattern);
-
-  // Combine with default excludes
-  const allExcludes = [...DEFAULT_EXCLUDES, ...userExcludePatterns];
+  const allExcludes = getExcludePatterns();
 
   // VS Code's findFiles expects a single glob pattern for excludes
   // We use a comma-separated pattern wrapped in braces
@@ -35,6 +24,7 @@ function buildExcludePattern(): string {
 
 /**
  * Scans a single text document for TODO comments.
+ * Uses dynamic regex built from current configuration.
  *
  * @param document - The VS Code TextDocument to scan
  * @returns Array of TodoTask objects found in the document
@@ -43,21 +33,22 @@ export function scanDocument(document: vscode.TextDocument): TodoTask[] {
   const tasks: TodoTask[] = [];
   const text = document.getText();
   const lines = text.split("\n");
+  const keywords = getKeywords();
+
+  // Build a single-match regex (no global flag) for line-by-line scanning
+  const todoRegex = buildTodoRegex("i");
 
   lines.forEach((line, index) => {
-    const match = line.match(TODO_REGEX_SINGLE);
+    const match = line.match(todoRegex);
 
     if (match) {
-      const [fullMatch, tag, content] = match;
-
-      console.log(
-        `NoteToTask: Found TODO at line ${index + 1}: "${fullMatch}"`,
-      );
+      const [fullMatch, explicitTag, content] = match;
+      const resolvedTag = resolveTag(fullMatch, explicitTag, keywords);
 
       tasks.push({
         type: "task",
         label: content?.trim() || "Empty TODO",
-        tag: (tag as "UX" | "DEV") || null,
+        tag: resolvedTag,
         filePath: document.uri.fsPath,
         lineNumber: index + 1, // 1-based line numbers
         fullMatch: fullMatch.trim(),
@@ -84,12 +75,13 @@ export async function scanWorkspace(): Promise<TodoTask[]> {
     return tasks;
   }
 
-  // Build exclusion pattern
+  // Build patterns from configuration
   const excludePattern = buildExcludePattern();
+  const includePattern = getIncludePattern();
 
   try {
     const files = await vscode.workspace.findFiles(
-      INCLUDE_PATTERN,
+      includePattern,
       excludePattern,
     );
 

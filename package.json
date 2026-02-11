@@ -1,8 +1,8 @@
 {
   "name": "notetotask",
   "displayName": "NoteToTask",
-  "description": "Turn TODO, [UX] and [DEV] comments into organized and exportable tasks.",
-  "version": "0.0.1",
+  "description": "Turn TODO, FIXME, and custom tag comments into organized, exportable tasks with multi-language support.",
+  "version": "0.1.0",
   "engines": {
     "vscode": "^1.109.0"
   },
@@ -14,6 +14,77 @@
   ],
   "main": "./out/extension.js",
   "contributes": {
+    "configuration": {
+      "title": "NoteToTask",
+      "properties": {
+        "notetotask.customTags": {
+          "type": "array",
+          "default": [],
+          "markdownDescription": "Additional custom tags beyond the built-in ones (DEV, UX, BUG, FIXME, HACK, PERF). Each item needs a `name`; `color` and `icon` are optional.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Tag identifier (e.g. SECURITY, DOCS)"
+              },
+              "color": {
+                "type": "string",
+                "description": "VS Code ThemeColor id (e.g. charts.red, charts.blue)"
+              },
+              "icon": {
+                "type": "string",
+                "description": "Codicon name (e.g. bug, shield, book)"
+              }
+            },
+            "required": ["name"]
+          }
+        },
+        "notetotask.excludePatterns": {
+          "type": "array",
+          "default": [],
+          "description": "Additional glob patterns to exclude from TODO scanning (e.g. **/generated/**).",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notetotask.includePatterns": {
+          "type": "array",
+          "default": [],
+          "description": "Additional file extensions to include in scanning (without leading dot, e.g. mdx, toml).",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notetotask.defaultViewMode": {
+          "type": "string",
+          "enum": ["file", "tag", "hybrid"],
+          "default": "file",
+          "enumDescriptions": [
+            "Group TODOs by file",
+            "Group TODOs by tag (DEV, UX, BUG, etc.)",
+            "Group by tag, then by file within each tag"
+          ],
+          "description": "Default view mode for the TODO tree panel."
+        },
+        "notetotask.commentPatterns": {
+          "type": "array",
+          "default": [],
+          "description": "Additional comment pattern regex sources to detect TODOs in unsupported languages.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notetotask.keywords": {
+          "type": "array",
+          "default": ["TODO", "FIXME"],
+          "description": "Keywords that trigger TODO detection. FIXME and other non-TODO keywords also act as implicit tags.",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "viewsContainers": {
       "activitybar": [
         {
@@ -51,6 +122,10 @@
         "command": "notetotask.setViewMode",
         "title": "NoteToTask: Change View Mode",
         "icon": "$(list-tree)"
+      },
+      {
+        "command": "notetotask.focusPanel",
+        "title": "NoteToTask: Focus Panel"
       }
     ],
     "menus": {
