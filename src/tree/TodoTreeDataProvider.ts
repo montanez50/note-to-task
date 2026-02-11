@@ -5,17 +5,11 @@
  */
 import * as vscode from "vscode";
 import * as path from "path";
-import {
-  TodoTask,
-  TreeNode,
-  FileNode,
-  TagNode,
-  ViewMode,
-  TodoTreeItem,
-  FileTreeItem,
-  TagTreeItem,
-} from "./types";
-import { scanWorkspace } from "./todoScanner";
+import { TodoTask, TreeNode, FileNode, TagNode, ViewMode } from "../types";
+import { scanWorkspace } from "../scanner";
+import { TodoTreeItem } from "./TodoTreeItem";
+import { FileTreeItem } from "./FileTreeItem";
+import { TagTreeItem } from "./TagTreeItem";
 
 /**
  * TreeDataProvider implementation for displaying TODO tasks.

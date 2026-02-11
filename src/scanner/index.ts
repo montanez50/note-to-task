@@ -3,71 +3,12 @@
  * Handles asynchronous scanning of workspace files for TODO comments.
  */
 import * as vscode from "vscode";
-import { TodoTask } from "./types";
-
-/**
- * Regex pattern to match TODO comments with optional category tags.
- * Captures:
- *   - Group 1: Optional tag (UX or DEV)
- *   - Group 2: The TODO content/description (optional)
- *
- * Examples matched:
- *   // TODO Simple task
- *   // TODO: Task with colon
- *   // TODO [UX] Design the button
- *   // TODO [DEV] Refactor this function
- *   // TODO
- */
-const TODO_REGEX = /\/\/\s*TODO:?\s*(?:\[(UX|DEV)\])?\s*(.*)/gi;
-
-/**
- * Default folders/patterns to exclude from scanning.
- * These are always excluded regardless of user settings.
- */
-const DEFAULT_EXCLUDES = [
-  "**/node_modules/**",
-  "**/vendor/**",
-  "**/dist/**",
-  "**/build/**",
-  "**/out/**",
-  "**/.git/**",
-  "**/.vscode/**",
-  "**/.next/**",
-  "**/.nuxt/**",
-  "**/coverage/**",
-  "**/__pycache__/**",
-  "**/venv/**",
-  "**/.env/**",
-  "**/target/**",
-  "**/bin/**",
-  "**/obj/**",
-  "**/public/**",
-];
-
-/**
- * Creates a debounced version of a function.
- * Delays invocation until after `delay` milliseconds have elapsed
- * since the last time the debounced function was invoked.
- *
- * @param func - The function to debounce
- * @param delay - The number of milliseconds to delay
- * @returns A debounced version of the function
- */
-export function debounce<T extends (...args: unknown[]) => void>(
-  func: T,
-  delay: number,
-): (...args: Parameters<T>) => void {
-  let timeoutId: NodeJS.Timeout | undefined;
-
-  return (...args: Parameters<T>) => {
-    if (timeoutId) {
-      clearTimeout(timeoutId);
-    }
-    timeoutId = setTimeout(() => {
-      func(...args);
-    }, delay);
-  };
-}
+import { TodoTask } from "../types";
+import {
+  TODO_REGEX_SINGLE,
+  DEFAULT_EXCLUDES,
+  INCLUDE_PATTERN,
+} from "../types/constants";
 
 /**
  * Builds the exclusion glob pattern by combining default excludes
@@ -103,11 +44,8 @@ export function scanDocument(document: vscode.TextDocument): TodoTask[] {
   const text = document.getText();
   const lines = text.split("\n");
 
-  // Create a fresh regex for each document to avoid global flag issues
-  const todoPattern = /\/\/\s*TODO:?\s*(?:\[(UX|DEV)\])?\s*(.*)/i;
-
   lines.forEach((line, index) => {
-    const match = line.match(todoPattern);
+    const match = line.match(TODO_REGEX_SINGLE);
 
     if (match) {
       const [fullMatch, tag, content] = match;
@@ -149,13 +87,9 @@ export async function scanWorkspace(): Promise<TodoTask[]> {
   // Build exclusion pattern
   const excludePattern = buildExcludePattern();
 
-  // Find all supported files (common source code extensions)
-  const includePattern =
-    "**/*.{ts,tsx,js,jsx,vue,svelte,py,rb,java,go,rs,c,cpp,h,hpp,cs,php,swift,kt,scala,dart,astro}";
-
   try {
     const files = await vscode.workspace.findFiles(
-      includePattern,
+      INCLUDE_PATTERN,
       excludePattern,
     );
 
@@ -188,35 +122,4 @@ export async function scanWorkspace(): Promise<TodoTask[]> {
 
   console.log(`NoteToTask: Scan complete. Found ${tasks.length} TODOs.`);
   return tasks;
-}
-
-/**
- * Generates a Trello-compatible CSV string from an array of tasks.
- * CSV Format: Card Name, Card Description, Labels
- *
- * @param tasks - Array of TodoTask objects to export
- * @returns CSV string ready to be written to a file
- */
-export function generateTrelloCsv(tasks: TodoTask[]): string {
-  // CSV header
-  const header = "Card Name,Card Description,Labels";
-
-  // Escape quotes in CSV values and wrap in quotes
-  const escapeCSV = (value: string): string => {
-    const escaped = value.replace(/"/g, '""');
-    return `"${escaped}"`;
-  };
-
-  // Generate rows
-  const rows = tasks.map((task) => {
-    const cardName = escapeCSV(task.label);
-    const description = escapeCSV(
-      `File: ${task.filePath}\nLine: ${task.lineNumber}\n\nOriginal: ${task.fullMatch}`,
-    );
-    const labels = task.tag ? escapeCSV(task.tag) : '""';
-
-    return `${cardName},${description},${labels}`;
-  });
-
-  return [header, ...rows].join("\n");
 }
