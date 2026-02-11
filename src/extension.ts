@@ -35,10 +35,100 @@ export function activate(context: vscode.ExtensionContext): void {
     showCollapseAll: true,
   });
 
+  // ============================================
+  // TODO Highlighting Decorations
+  // ============================================
+
+  // Decoration type for [DEV] TODOs - Blue
+  const devDecorationType = vscode.window.createTextEditorDecorationType({
+    backgroundColor: "rgba(59, 130, 246, 0.2)",
+    borderRadius: "3px",
+    overviewRulerColor: "rgba(59, 130, 246, 0.8)",
+    overviewRulerLane: vscode.OverviewRulerLane.Right,
+    light: {
+      color: "#1d4ed8",
+    },
+    dark: {
+      color: "#93c5fd",
+    },
+  });
+
+  // Decoration type for [UX] TODOs - Purple
+  const uxDecorationType = vscode.window.createTextEditorDecorationType({
+    backgroundColor: "rgba(168, 85, 247, 0.2)",
+    borderRadius: "3px",
+    overviewRulerColor: "rgba(168, 85, 247, 0.8)",
+    overviewRulerLane: vscode.OverviewRulerLane.Right,
+    light: {
+      color: "#7c3aed",
+    },
+    dark: {
+      color: "#c4b5fd",
+    },
+  });
+
+  // Decoration type for untagged TODOs - Yellow/Orange
+  const defaultDecorationType = vscode.window.createTextEditorDecorationType({
+    backgroundColor: "rgba(245, 158, 11, 0.2)",
+    borderRadius: "3px",
+    overviewRulerColor: "rgba(245, 158, 11, 0.8)",
+    overviewRulerLane: vscode.OverviewRulerLane.Right,
+    light: {
+      color: "#b45309",
+    },
+    dark: {
+      color: "#fcd34d",
+    },
+  });
+
+  /**
+   * Updates the TODO decorations in the active text editor.
+   */
+  function updateDecorations(editor: vscode.TextEditor | undefined): void {
+    if (!editor) {
+      return;
+    }
+
+    const text = editor.document.getText();
+    const devDecorations: vscode.DecorationOptions[] = [];
+    const uxDecorations: vscode.DecorationOptions[] = [];
+    const defaultDecorations: vscode.DecorationOptions[] = [];
+
+    // Regex to match TODO comments with optional tags
+    const todoPattern = /\/\/\s*TODO:?\s*(?:\[(UX|DEV)\])?\s*.*/gi;
+
+    let match;
+    while ((match = todoPattern.exec(text)) !== null) {
+      const startPos = editor.document.positionAt(match.index);
+      const endPos = editor.document.positionAt(match.index + match[0].length);
+      const range = new vscode.Range(startPos, endPos);
+
+      const tag = match[1]?.toUpperCase();
+      const decoration: vscode.DecorationOptions = { range };
+
+      if (tag === "DEV") {
+        devDecorations.push(decoration);
+      } else if (tag === "UX") {
+        uxDecorations.push(decoration);
+      } else {
+        defaultDecorations.push(decoration);
+      }
+    }
+
+    editor.setDecorations(devDecorationType, devDecorations);
+    editor.setDecorations(uxDecorationType, uxDecorations);
+    editor.setDecorations(defaultDecorationType, defaultDecorations);
+  }
+
   // Create a debounced refresh function to avoid excessive scanning
   const debouncedRefresh = debounce(() => {
     todoProvider.refresh();
   }, SCAN_DEBOUNCE_DELAY);
+
+  // Debounced decoration update
+  const debouncedUpdateDecorations = debounce(() => {
+    updateDecorations(vscode.window.activeTextEditor);
+  }, 100);
 
   // ============================================
   // Event Handlers for automatic refresh
@@ -47,14 +137,31 @@ export function activate(context: vscode.ExtensionContext): void {
   // Refresh on file save
   const onSaveDisposable = vscode.workspace.onDidSaveTextDocument(() => {
     debouncedRefresh();
+    debouncedUpdateDecorations();
   });
 
   // Refresh when active editor changes
   const onEditorChangeDisposable = vscode.window.onDidChangeActiveTextEditor(
-    () => {
+    (editor) => {
       debouncedRefresh();
+      updateDecorations(editor);
     },
   );
+
+  // Update decorations when document text changes
+  const onTextChangeDisposable = vscode.workspace.onDidChangeTextDocument(
+    (event) => {
+      if (
+        vscode.window.activeTextEditor &&
+        event.document === vscode.window.activeTextEditor.document
+      ) {
+        debouncedUpdateDecorations();
+      }
+    },
+  );
+
+  // Initial decoration update
+  updateDecorations(vscode.window.activeTextEditor);
 
   // ============================================
   // Commands
@@ -211,10 +318,14 @@ export function activate(context: vscode.ExtensionContext): void {
     todoProvider,
     onSaveDisposable,
     onEditorChangeDisposable,
+    onTextChangeDisposable,
     refreshCommand,
     goToTodoCommand,
     setViewModeCommand,
     exportCommand,
+    devDecorationType,
+    uxDecorationType,
+    defaultDecorationType,
   );
 
   console.log("NoteToTask: All components registered successfully.");
