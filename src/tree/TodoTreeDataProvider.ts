@@ -1,16 +1,26 @@
 /**
  * NoteToTask - TreeDataProvider
  * Provides data for the TODO list TreeView in the VS Code sidebar.
- * Supports multiple view modes: by file, by tag, or hybrid (tag→file).
+ * Supports multiple view modes: by file, by tag, hybrid (tag→file), or by assignee.
  */
 import * as vscode from "vscode";
 import * as path from "path";
-import { TodoTask, TreeNode, FileNode, TagNode, ViewMode } from "../types";
+import {
+  TodoTask,
+  TreeNode,
+  FileNode,
+  TagNode,
+  AssigneeNode,
+  ViewMode,
+  PriorityLevel,
+} from "../types";
 import { scanWorkspace } from "../scanner";
 import { TodoTreeItem } from "./TodoTreeItem";
 import { FileTreeItem } from "./FileTreeItem";
 import { TagTreeItem } from "./TagTreeItem";
+import { AssigneeTreeItem } from "./AssigneeTreeItem";
 import { getCustomTags, getDefaultViewMode } from "../config";
+import { FilterState } from "../filter/filterState";
 
 /**
  * TreeDataProvider implementation for displaying TODO tasks.
@@ -47,6 +57,11 @@ export class TodoTreeDataProvider implements vscode.TreeDataProvider<TreeNode> {
   private tagNodes: TagNode[] = [];
 
   /**
+   * Assignee nodes grouped from tasks (for assignee view mode).
+   */
+  private assigneeNodes: AssigneeNode[] = [];
+
+  /**
    * Current view mode.
    */
   private currentViewMode: ViewMode;
@@ -55,6 +70,11 @@ export class TodoTreeDataProvider implements vscode.TreeDataProvider<TreeNode> {
    * Flag to prevent concurrent scans.
    */
   private isScanning: boolean = false;
+
+  /**
+   * Filter state for narrowing the displayed tasks.
+   */
+  private _filterState: FilterState = new FilterState();
 
   /**
    * Creates a new TodoTreeDataProvider instance.
@@ -77,6 +97,24 @@ export class TodoTreeDataProvider implements vscode.TreeDataProvider<TreeNode> {
    */
   setViewMode(mode: ViewMode): void {
     this.currentViewMode = mode;
+    this._onDidChangeTreeData.fire();
+  }
+
+  /**
+   * Returns the filter state instance for external consumers.
+   */
+  getFilterState(): FilterState {
+    return this._filterState;
+  }
+
+  /**
+   * Applies current filters and re-groups without rescanning.
+   */
+  applyFilters(): void {
+    const filtered = this._filterState.apply(this.tasks);
+    this.fileNodes = this.groupTasksByFile(filtered);
+    this.tagNodes = this.groupTasksByTag(filtered);
+    this.assigneeNodes = this.groupTasksByAssignee(filtered);
     this._onDidChangeTreeData.fire();
   }
 
@@ -166,6 +204,50 @@ export class TodoTreeDataProvider implements vscode.TreeDataProvider<TreeNode> {
   }
 
   /**
+   * Groups tasks by assignee and creates AssigneeNode objects.
+   */
+  private groupTasksByAssignee(tasks: TodoTask[]): AssigneeNode[] {
+    const assigneeMap = new Map<string, TodoTask[]>();
+
+    for (const task of tasks) {
+      const key = task.assignee || "__unassigned__";
+      const existing = assigneeMap.get(key) || [];
+      existing.push(task);
+      assigneeMap.set(key, existing);
+    }
+
+    const assigneeNodes: AssigneeNode[] = [];
+
+    // Named assignees first (sorted alphabetically)
+    const sortedKeys = Array.from(assigneeMap.keys())
+      .filter((k) => k !== "__unassigned__")
+      .sort((a, b) => a.localeCompare(b));
+
+    for (const key of sortedKeys) {
+      const tasksForAssignee = assigneeMap.get(key)!;
+      assigneeNodes.push({
+        type: "assignee",
+        assignee: key,
+        label: `@${key}`,
+        tasks: tasksForAssignee,
+      });
+    }
+
+    // Unassigned goes last
+    const unassigned = assigneeMap.get("__unassigned__");
+    if (unassigned && unassigned.length > 0) {
+      assigneeNodes.push({
+        type: "assignee",
+        assignee: null,
+        label: "Sin asignar",
+        tasks: unassigned,
+      });
+    }
+
+    return assigneeNodes;
+  }
+
+  /**
    * Refreshes the task list by rescanning the workspace.
    */
   async refresh(): Promise<void> {
@@ -177,8 +259,10 @@ export class TodoTreeDataProvider implements vscode.TreeDataProvider<TreeNode> {
 
     try {
       this.tasks = await scanWorkspace();
-      this.fileNodes = this.groupTasksByFile(this.tasks);
-      this.tagNodes = this.groupTasksByTag(this.tasks);
+      const filtered = this._filterState.apply(this.tasks);
+      this.fileNodes = this.groupTasksByFile(filtered);
+      this.tagNodes = this.groupTasksByTag(filtered);
+      this.assigneeNodes = this.groupTasksByAssignee(filtered);
       this._onDidChangeTreeData.fire();
     } catch (error) {
       console.error("NoteToTask: Error refreshing tasks:", error);
@@ -203,6 +287,8 @@ export class TodoTreeDataProvider implements vscode.TreeDataProvider<TreeNode> {
         return new FileTreeItem(element);
       case "tag":
         return new TagTreeItem(element);
+      case "assignee":
+        return new AssigneeTreeItem(element);
       case "task":
         return new TodoTreeItem(element);
     }
@@ -221,6 +307,8 @@ export class TodoTreeDataProvider implements vscode.TreeDataProvider<TreeNode> {
           return Promise.resolve(this.tagNodes);
         case "hybrid":
           return Promise.resolve(this.tagNodes);
+        case "assignee":
+          return Promise.resolve(this.assigneeNodes);
       }
     }
 
@@ -234,6 +322,9 @@ export class TodoTreeDataProvider implements vscode.TreeDataProvider<TreeNode> {
         if (this.currentViewMode === "hybrid") {
           return Promise.resolve(element.fileNodes);
         }
+        return Promise.resolve(element.tasks);
+      case "assignee":
+        // Assignee node: return tasks
         return Promise.resolve(element.tasks);
       case "task":
         // Task node: no children
@@ -252,12 +343,17 @@ export class TodoTreeDataProvider implements vscode.TreeDataProvider<TreeNode> {
           return this.fileNodes.find((f) => f.filePath === element.filePath);
         case "tag":
           return this.tagNodes.find((t) => t.tag === element.tag);
-        case "hybrid":
+        case "hybrid": {
           // In hybrid, task's parent is a file
           // First find the tag, then find the file within it
           const tagNode = this.tagNodes.find((t) => t.tag === element.tag);
           return tagNode?.fileNodes.find(
             (f) => f.filePath === element.filePath,
+          );
+        }
+        case "assignee":
+          return this.assigneeNodes.find(
+            (a) => a.assignee === element.assignee,
           );
       }
     }

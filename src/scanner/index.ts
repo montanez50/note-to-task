@@ -42,7 +42,7 @@ export function scanDocument(document: vscode.TextDocument): TodoTask[] {
     const match = line.match(todoRegex);
 
     if (match) {
-      const [fullMatch, explicitTag, content] = match;
+      const [fullMatch, explicitTag, priority, assignee, content] = match;
       const resolvedTag = resolveTag(fullMatch, explicitTag, keywords);
 
       tasks.push({
@@ -52,6 +52,8 @@ export function scanDocument(document: vscode.TextDocument): TodoTask[] {
         filePath: document.uri.fsPath,
         lineNumber: index + 1, // 1-based line numbers
         fullMatch: fullMatch.trim(),
+        priority: (priority as TodoTask["priority"]) || null,
+        assignee: assignee || null,
       });
     }
   });

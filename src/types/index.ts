@@ -6,7 +6,13 @@
 /**
  * Available view modes for the TODO tree.
  */
-export type ViewMode = "file" | "tag" | "hybrid";
+export type ViewMode = "file" | "tag" | "hybrid" | "assignee";
+
+/**
+ * Priority levels for TODO tasks.
+ * Parsed from `!high`, `!medium`, `!low` in comments.
+ */
+export type PriorityLevel = "high" | "medium" | "low" | null;
 
 /**
  * Configuration for a custom tag.
@@ -50,6 +56,10 @@ export interface TodoTask {
   lineNumber: number;
   /** The complete matched string from the regex */
   fullMatch: string;
+  /** Priority level parsed from !high, !medium, !low (null if not specified) */
+  priority: PriorityLevel;
+  /** Assignee parsed from @name (null if not specified) */
+  assignee: string | null;
 }
 
 /**
@@ -83,6 +93,20 @@ export interface TagNode {
 }
 
 /**
+ * Represents an assignee node in the tree that groups tasks by person.
+ */
+export interface AssigneeNode {
+  /** Discriminator for type narrowing */
+  type: "assignee";
+  /** The assignee name or null for unassigned */
+  assignee: string | null;
+  /** Display label for the assignee */
+  label: string;
+  /** List of TODO tasks assigned to this person */
+  tasks: TodoTask[];
+}
+
+/**
  * Union type for all tree node types.
  */
-export type TreeNode = FileNode | TodoTask | TagNode;
+export type TreeNode = FileNode | TodoTask | TagNode | AssigneeNode;

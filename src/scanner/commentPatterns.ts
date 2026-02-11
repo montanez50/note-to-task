@@ -45,9 +45,15 @@ export function buildTodoRegex(flags: string = "i"): RegExp {
   }
   const tagAlternation = Array.from(tagNames).join("|");
 
-  // Full pattern:
-  // (?:<prefixes>)\s*(?:<keywords>):?\s*(?:\[(<tags>)\])?\s*(.*)
-  const source = `(?:${commentPrefixes})\\s*(?:${keywordAlternation}):?\\s*(?:\\[(${tagAlternation})\\])?\\s*(.*)`;
+  // Full pattern with optional priority and assignee:
+  // (?:<prefixes>)\s*(?:<keywords>):?\s*(?:\[(<tags>)\])?\s*(?:!(high|medium|low))?\s*(?:@(\w+))?\s*(.*)
+  //
+  // Capture groups:
+  //   [1] tag       — e.g. "DEV", "UX", "BUG" (optional)
+  //   [2] priority  — e.g. "high", "medium", "low" (optional)
+  //   [3] assignee  — e.g. "pedro", "maria" (optional)
+  //   [4] content   — the TODO description text
+  const source = `(?:${commentPrefixes})\\s*(?:${keywordAlternation}):?\\s*(?:\\[(${tagAlternation})\\])?\\s*(?:!(high|medium|low))?\\s*(?:@(\\w+))?\\s*(.*)`;
 
   return new RegExp(source, flags);
 }

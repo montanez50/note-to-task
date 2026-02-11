@@ -58,12 +58,13 @@
         },
         "notetotask.defaultViewMode": {
           "type": "string",
-          "enum": ["file", "tag", "hybrid"],
+          "enum": ["file", "tag", "hybrid", "assignee"],
           "default": "file",
           "enumDescriptions": [
             "Group TODOs by file",
             "Group TODOs by tag (DEV, UX, BUG, etc.)",
-            "Group by tag, then by file within each tag"
+            "Group by tag, then by file within each tag",
+            "Group TODOs by assigned person (@name)"
           ],
           "description": "Default view mode for the TODO tree panel."
         },
@@ -126,6 +127,55 @@
       {
         "command": "notetotask.focusPanel",
         "title": "NoteToTask: Focus Panel"
+      },
+      {
+        "command": "notetotask.filterByTag",
+        "title": "NoteToTask: Filter by Tag",
+        "icon": "$(tag)"
+      },
+      {
+        "command": "notetotask.searchTodos",
+        "title": "NoteToTask: Search TODOs",
+        "icon": "$(search)"
+      },
+      {
+        "command": "notetotask.filterByFile",
+        "title": "NoteToTask: Filter by File"
+      },
+      {
+        "command": "notetotask.filterByAssignee",
+        "title": "NoteToTask: Filter by Assignee"
+      },
+      {
+        "command": "notetotask.clearFilters",
+        "title": "NoteToTask: Clear Filters",
+        "icon": "$(close)"
+      },
+      {
+        "command": "notetotask.markAsDone",
+        "title": "NoteToTask: Mark as Done"
+      },
+      {
+        "command": "notetotask.copyTodo",
+        "title": "NoteToTask: Copy TODO"
+      },
+      {
+        "command": "notetotask.addToExport",
+        "title": "NoteToTask: Add to Export"
+      },
+      {
+        "command": "notetotask.export",
+        "title": "NoteToTask: Export TODOs",
+        "icon": "$(export)"
+      },
+      {
+        "command": "notetotask.exportQueue",
+        "title": "NoteToTask: Export Queue",
+        "icon": "$(package)"
+      },
+      {
+        "command": "notetotask.clearQueue",
+        "title": "NoteToTask: Clear Export Queue"
       }
     ],
     "menus": {
@@ -136,12 +186,35 @@
           "group": "navigation@1"
         },
         {
-          "command": "notetotask.refresh",
+          "command": "notetotask.filterByTag",
           "when": "view == notetotask-list",
           "group": "navigation@2"
         },
         {
+          "command": "notetotask.searchTodos",
+          "when": "view == notetotask-list",
+          "group": "navigation@3"
+        },
+        {
+          "command": "notetotask.clearFilters",
+          "when": "view == notetotask-list",
+          "group": "navigation@4"
+        },
+        {
+          "command": "notetotask.refresh",
+          "when": "view == notetotask-list",
+          "group": "navigation@5"
+        },
+        {
           "command": "notetotask.exportToTrello",
+          "when": "view == notetotask-list"
+        },
+        {
+          "command": "notetotask.filterByFile",
+          "when": "view == notetotask-list"
+        },
+        {
+          "command": "notetotask.filterByAssignee",
           "when": "view == notetotask-list"
         }
       ]
